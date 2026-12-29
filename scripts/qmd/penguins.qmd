@@ -1,0 +1,166 @@
+---
+title: "Antarctic Penguin Morphology & Classification"
+author: "Dylan Mead"
+date: December 28, 2026
+format:
+  html:
+    theme: cosmo
+    toc: true
+    code-fold: true
+    df-print: paged
+execute:
+  warning: false
+  message: false
+---
+
+## 1. Project Overview
+This analysis explores morphological measurements of three penguin species (*Adélie*, *Chinstrap*, and *Gentoo*) collected at Palmer Station, Antarctica. The goal is to identify key physical differences between species and demonstrate Simpson's Paradox through visual exploration.
+
+## 2. Setup & Data Cleaning
+First, we load the core libraries and inspect the dataset for missing values.
+
+```{r}
+#| label: setup
+
+library(tidyverse)
+
+penguins_path <- here::here("data", "penguins", "penguins_size.csv")
+penguins <- read_csv(penguins_path)
+#penguins_lter <- read_csv(here::here("data", "penguins", "penguins_lter.csv"))
+penguins_lter_path <- here::here("data", "penguins", "penguins_lter.csv")
+penguins_lter <- readr::read_csv(penguins_lter_path)
+#str(penguins_lter)
+
+penguins_clean <- penguins |>
+  dplyr::rename(
+    bill_length_mm = bill_len,
+    bill_depth_mm = bill_dep,
+    flipper_length_mm = flipper_len,
+    body_mass_g = body_mass
+  ) |>
+  dplyr::mutate(sex = dplyr::na_if(tolower(sex), ".")) |>
+  tidyr::drop_na(bill_length_mm, bill_depth_mm, flipper_length_mm, body_mass_g, sex)
+
+dplyr::glimpse(penguins_clean)
+dplyr::glimpse(penguins_lter)
+```
+
+
+
+
+
+After removing incomplete records, we have **`r nrow(penguins_clean)`** complete penguin observations ready for analysis.
+
+## 3. Exploratory Data Analysis
+
+### Simpson's Paradox: Bill Length vs. Bill Depth
+If we look at all penguins together without accounting for species, bill length and bill depth appear negatively correlated. However, grouping by species reveals a positive correlation within every single group.
+
+
+```{r}
+#| label: fig-bill-simpson
+#| fig-cap: "Bill length vs. bill depth across penguin species, illustrating Simpson's Paradox."
+
+library(ggplot2)
+
+(function() {
+  if (interactive()) {
+    grDevices::pdf("penguin-bill.pdf")
+    on.exit(grDevices::dev.off())
+  }
+
+  print(
+    ggplot(penguins_clean, aes(x = bill_length_mm, y = bill_depth_mm,
+                               color = species, shape = species)) +
+      geom_point(size = 2.5, alpha = 0.8) +
+      geom_smooth(method = "lm", se = FALSE) +
+      scale_color_manual(values = c("Adelie" = "#FF8C00", "Chinstrap" = "#A034F0", "Gentoo" = "#159090")) +
+      labs(
+        title = "Penguin Bill Dimensions by Species",
+        subtitle = "Positive correlation within species reverses when aggregated",
+        x = "Bill Length (mm)",
+        y = "Bill Depth (mm)",
+        color = "Species",
+        shape = "Species"
+      ) +
+      theme_minimal(base_size = 13) +
+      theme(legend.position = "bottom")
+  )
+})()
+```
+
+### Body Mass Distribution by Species & Sex
+Next, we examine how body mass varies across species and biological sex using a combination of boxplots and jittered raw data points.
+
+```{r}
+#| label: fig-mass-sex
+#| fig-cap: "Body mass comparison across species, split by biological sex."
+
+(function() {
+  if (interactive()) {
+    grDevices::pdf("penguin-mass-by-species-and-sex.pdf")
+    on.exit(grDevices::dev.off())
+  }
+
+  print(
+    ggplot(penguins_clean, aes(x = species, y = body_mass_g, fill = sex)) +
+      geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+      geom_point(position = position_jitterdodge(jitter.width = 0.15), alpha = 0.4, size = 1.5) +
+      scale_fill_manual(values = c("female" = "#E69F00", "male" = "#56B4E9")) +
+      labs(
+        title = "Body Mass Distribution by Species and Sex",
+        subtitle = "Gentoo penguins are significantly heavier; males are consistently larger across all species",
+        x = "Species",
+        y = "Body Mass (g)",
+        fill = "Sex"
+      ) +
+      theme_minimal(base_size = 13) +
+      theme(legend.position = "bottom")
+  )
+})()
+```
+
+## 4. Next Steps: Classification Model
+
+Take a look at the structure of the cleaned penguins dataset before building the classification model:
+```{r}
+dplyr::glimpse(penguins_clean)
+```
+
+
+We can use a multinomial logistic regression model to predict penguin species based on body mass, bill length, sex, and island.
+```{r}
+library(nnet)
+
+model <- multinom(species ~ body_mass_g + bill_length_mm + sex + island, 
+                  data = penguins_clean)
+
+summary(model)
+
+predictions <- predict(model, newdata = penguins_clean)
+
+confusion_matrix <- table(predictions, penguins_clean$species)
+confusion_matrix
+
+```
+
+Predictions are very accurate, as indicated by the confusion matrix above. Most penguin species are correctly classified based on the selected physical traits, with only a few misclassifications.
+
+Let's split off training and test datasets to evaluate the model's performance on unseen data.
+
+```{r}
+set.seed(123)
+train_indices <- sample(seq_len(nrow(penguins_clean)), size = 0.7 * nrow(penguins_clean))
+train_data <- penguins_clean[train_indices, ]
+test_data <- penguins_clean[-train_indices, ]
+
+model <- multinom(species ~ body_mass_g + bill_length_mm + sex + island, 
+                  data = train_data)
+
+predictions <- predict(model, newdata = test_data)
+
+confusion_matrix <- table(predictions, test_data$species)
+confusion_matrix
+```
+
+Predictions are still highly accurate, indicating that the model generalizes well to unseen data. Most penguin species are correctly classified in the test set, with only a few misclassifications.
