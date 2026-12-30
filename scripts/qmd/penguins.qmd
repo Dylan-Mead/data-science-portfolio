@@ -164,3 +164,56 @@ confusion_matrix
 ```
 
 Predictions are still highly accurate, indicating that the model generalizes well to unseen data. Most penguin species are correctly classified in the test set, with only a few misclassifications.
+
+### Random Forest
+
+We can fit a random forest using the same predictors and training set, then predict species for the same test set. This cell requires the `randomForest` R package.
+
+```{r}
+#set.seed(42)
+library(randomForest)
+
+forest_model <- randomForest::randomForest(
+  species ~ body_mass_g + bill_length_mm + sex + island,
+  data = dplyr::mutate(train_data, species = factor(species))
+)
+
+forest_predictions <- predict(forest_model, newdata = test_data)
+table(forest_predictions, test_data$species)
+```
+
+### Model Comparison
+
+The F1 score combines precision and recall. The macro average gives each species equal weight; a species with no true or predicted observations has an undefined F1 and is excluded from the average.
+
+```{r}
+library(dplyr)
+
+f1_by_species <- function(predicted, actual) {
+  species_levels <- sort(unique(penguins_clean$species))
+  counts <- table(
+    predicted = factor(predicted, levels = species_levels),
+    actual = factor(actual, levels = species_levels)
+  )
+  true_positives <- diag(counts)
+  denominator <- rowSums(counts) + colSums(counts)
+
+  tibble(
+    species = species_levels,
+    f1 = ifelse(denominator == 0, NA_real_, 2 * true_positives / denominator)
+  )
+}
+
+f1_scores <- bind_rows(
+  multinomial = f1_by_species(predictions, test_data$species),
+  random_forest = f1_by_species(forest_predictions, test_data$species),
+  .id = "model"
+)
+
+bind_rows(
+  f1_scores,
+  f1_scores |>
+    group_by(model) |>
+    summarise(species = "Macro average", f1 = mean(f1, na.rm = TRUE), .groups = "drop")
+)
+```
