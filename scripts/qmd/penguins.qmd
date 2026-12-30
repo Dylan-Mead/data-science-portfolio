@@ -149,7 +149,7 @@ Predictions are very accurate, as indicated by the confusion matrix above. Most 
 Let's split off training and test datasets to evaluate the model's performance on unseen data.
 
 ```{r}
-set.seed(123)
+set.seed(42)
 train_indices <- sample(seq_len(nrow(penguins_clean)), size = 0.7 * nrow(penguins_clean))
 train_data <- penguins_clean[train_indices, ]
 test_data <- penguins_clean[-train_indices, ]

@@ -1,0 +1,125 @@
+Penguin Analysis: Tools and Techniques
+======================================
+
+Overview
+--------
+The analysis in scripts/qmd/penguins.qmd explores penguin measurements and
+builds a classifier for three species: Adelie, Chinstrap, and Gentoo. It
+combines data cleaning, exploratory plots, and multinomial logistic regression.
+The notebook loads a measurements dataset and a more detailed LTER dataset;
+the plots and model use the cleaned measurements dataset.
+
+Quarto and R
+------------
+Quarto is used to combine narrative, executable R code, and results in a single
+reproducible document. The document is configured to render HTML using the Cosmo
+theme, with a table of contents, foldable code, and paged data-frame output.
+Chunk labels and figure captions identify the plots. Rendered warnings and
+messages are suppressed; errors are not.
+
+R code runs in fenced code chunks. Inline R code uses nrow(penguins_clean) to
+insert the number of cleaned observations into the narrative. The native R
+pipe, |>, passes the result of one data-cleaning operation to the next.
+Package-qualified names such as dplyr::rename identify the package that
+provides a function without depending on which packages are attached.
+
+Data and Project Paths
+----------------------
+The here package provides here::here() to construct paths relative to the
+project root. This avoids hard-coding an absolute path for each CSV file.
+readr::read_csv() reads the CSV files into R and infers column types. The
+measurements file is assigned to penguins, and the LTER file to penguins_lter.
+The latter is inspected but is not merged into the modeling dataset.
+
+Data Cleaning and Inspection
+----------------------------
+The tidyverse collection supplies tools including readr, dplyr, tidyr, and
+ggplot2. The cleaning pipeline is intended to:
+
+1. Rename bill length, bill depth, flipper length, and body mass columns to
+   descriptive names with units using dplyr::rename().
+2. Standardize sex values to lowercase using tolower(), then convert the
+   placeholder "." to a missing value with dplyr::na_if().
+3. Use tidyr::drop_na() to remove rows missing any of the four measurements or
+   sex. This is a complete-case filter for those selected columns, not for
+   every column in the dataset.
+
+dplyr::glimpse() summarizes the rows, columns, types, and example values of
+both datasets, and is used again to inspect the cleaned data before modeling.
+
+Current data compatibility: the checked-in penguins_size.csv has columns
+culmen_length_mm, culmen_depth_mm, flipper_length_mm, and body_mass_g. The
+notebook's rename() currently looks for bill_len, bill_dep, flipper_len, and
+body_mass instead. Consequently, the setup cell fails with this CSV as it
+stands. The source column names must be reconciled before the analysis can run
+from a fresh session. The remaining descriptions explain what the code is
+designed to do once that mismatch is resolved.
+
+Bill Measurements and Simpson's Paradox
+---------------------------------------
+ggplot2 builds the bill plot in layers. ggplot() maps bill length to the
+horizontal axis, bill depth to the vertical axis, and species to color and
+shape. geom_point() draws partially transparent observations, while
+geom_smooth(method = "lm", se = FALSE) fits a straight-line regression for
+each species without displaying a confidence interval. Manual colors, labels,
+a minimal theme, and a bottom legend improve readability.
+
+The discussion uses the plot to introduce Simpson's paradox: an aggregate
+relationship can differ from or reverse the relationships within groups.
+The plot shows species-specific fitted lines, but it does not draw an
+aggregate regression line; the overall relationship needs a separate check
+before a reversal is established.
+
+Body Mass by Species and Sex
+----------------------------
+A second ggplot compares body mass across species and sex. geom_boxplot()
+summarizes each distribution; outlier.shape = NA hides the boxplot's separate
+outlier markers without deleting observations. geom_point() overlays individual
+observations, and position_jitterdodge() both separates sex groups and adds
+horizontal jitter to reduce overlap. Manual fill colors, text labels, and a
+minimal theme make the comparison easier to interpret.
+
+Interactive PDF Output
+----------------------
+Each plotting chunk wraps its plot in a function. When R is interactive, the
+function opens a PDF graphics device, prints the ggplot, and uses on.exit() to
+close the device when the function exits, including after an error. The files
+are penguin-bill.pdf and penguin-mass-by-species-and-sex.pdf in R's working
+directory. A later run using the same name can overwrite the existing PDF.
+
+During a normal noninteractive Quarto render, the interactive() condition is
+false, so the chunks do not open these PDFs. Instead, the explicitly printed
+plots are captured by the rendering process for the HTML document.
+
+Multinomial Logistic Regression
+-------------------------------
+The nnet package provides multinom(), which fits a multinomial logistic
+regression for a categorical outcome with more than two classes. The model
+formula is:
+
+  species ~ body_mass_g + bill_length_mm + sex + island
+
+Species is the outcome; body mass, bill length, sex, and island are predictors.
+The formula interface allows numeric and categorical predictors to be used in
+the same model. summary(model) displays a summary of the first fitted model,
+and predict(model, newdata = ...) produces predicted species.
+
+The first model is trained and evaluated on the same cleaned dataset. Its
+confusion matrix is useful for inspecting the fit to those observations, but
+it is not an independent estimate of performance on new data.
+
+Train/Test Split and Confusion Matrices
+--------------------------------------
+set.seed(42) makes the random split repeatable for the same data and R
+sampling behavior. seq_len(nrow(penguins_clean)) generates row indices, and
+sample() selects approximately 70% for training. Bracket indexing selects
+those rows for train_data and the remaining rows for test_data. The model is
+then refitted on train_data and predicts species in test_data. The split is
+random but is not explicitly stratified by species.
+
+table(predictions, observed_species) creates a confusion matrix: rows are
+predicted species and columns are observed species. Diagonal counts are
+correct predictions; off-diagonal counts are misclassifications. This
+held-out test is more informative than training-set evaluation, but a single
+split does not by itself establish robust generalization. The notebook does not
+calculate a numerical accuracy score or use cross-validation.
